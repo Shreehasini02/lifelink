@@ -1,0 +1,298 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  DONOR_FAMILY
+  HOSPITAL_COORDINATOR
+  ADMIN
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum InstitutionType {
+  HOSPITAL
+  BLOOD_BANK
+  TRANSPLANT_CENTRE
+}
+
+enum BloodGroup {
+  A_POS
+  A_NEG
+  B_POS
+  B_NEG
+  AB_POS
+  AB_NEG
+  O_POS
+  O_NEG
+}
+
+enum Component {
+  WHOLE_BLOOD
+  RED_CELLS
+  PLATELETS
+  PLASMA
+}
+
+enum CaseStatus {
+  SUBMITTED
+  ROUTED
+  ACKNOWLEDGED
+  IN_PROGRESS
+  FULFILLED
+  CLOSED
+  EXPIRED
+}
+
+enum Priority {
+  ROUTINE
+  URGENT
+  CRITICAL
+}
+
+enum DonationType {
+  ORGAN
+  TISSUE
+}
+
+enum TissueType {
+  CORNEA
+  SKIN
+  BONE
+  OTHER
+}
+
+model User {
+  id               String   @id @default(uuid()) @db.Uuid
+  email            String   @unique
+  name             String
+  role             Role     @default(DONOR_FAMILY)
+  privacyMode      Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  donor            Donor?
+  staff            HospitalStaff[]
+  bloodRequests    BloodRequest[]
+  enquiries        DonationEnquiry[]
+  consents         ConsentRecord[]
+  notifications    Notification[]
+  statusChanges    CaseStatusHistory[]
+  auditLogs        AuditLog[]
+}
+
+model Donor {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @unique @db.Uuid
+  user             User     @relation(fields: [userId], references: [id])
+  bloodGroup       BloodGroup?
+  available        Boolean  @default(false)
+  city             String
+  latitude         Float?
+  longitude        Float?
+  organIntent      Boolean  @default(false)
+  tissueIntent     Boolean  @default(false)
+  donorCardId      String   @unique @default(uuid()) @db.Uuid
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  donations        BloodDonation[]
+}
+
+model Hospital {
+  id               String   @id @default(uuid()) @db.Uuid
+  name             String
+  type             InstitutionType
+  registrationNo   String   @unique
+  verification     VerificationStatus @default(PENDING)
+  city             String
+  state            String
+  address          String
+  phone            String
+  latitude         Float?
+  longitude        Float?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  staff            HospitalStaff[]
+  inventory        BloodInventory[]
+  bloodRequests    BloodRequest[]
+  enquiries        DonationEnquiry[]
+  donations        BloodDonation[]
+  routingAttempts  RoutingAttempt[]
+}
+
+model HospitalStaff {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  hospitalId String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id])
+  hospital   Hospital @relation(fields: [hospitalId], references: [id])
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  @@unique([userId, hospitalId])
+}
+
+model BloodInventory {
+  id         String     @id @default(uuid()) @db.Uuid
+  hospitalId String     @db.Uuid
+  hospital   Hospital   @relation(fields: [hospitalId], references: [id])
+  bloodGroup BloodGroup
+  component  Component  @default(WHOLE_BLOOD)
+  units      Int        @default(0)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  @@unique([hospitalId, bloodGroup, component])
+}
+
+model BloodRequest {
+  id            String     @id @default(uuid()) @db.Uuid
+  requesterId   String?    @db.Uuid
+  requester     User?      @relation(fields: [requesterId], references: [id])
+  contactEmail  String?
+  hospitalId    String?    @db.Uuid
+  hospital      Hospital?  @relation(fields: [hospitalId], references: [id])
+  bloodGroup    BloodGroup
+  component     Component  @default(WHOLE_BLOOD)
+  units         Int
+  priority      Priority
+  city          String
+  latitude      Float?
+  longitude     Float?
+  radiusKm      Float      @default(50)
+  status        CaseStatus @default(SUBMITTED)
+  duplicateOfId String?    @db.Uuid
+  duplicateOf   BloodRequest? @relation("DuplicateRequests", fields: [duplicateOfId], references: [id])
+  duplicates    BloodRequest[] @relation("DuplicateRequests")
+  expiresAt     DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  donations     BloodDonation[]
+  @@index([status, expiresAt])
+  @@index([bloodGroup, city])
+}
+
+model BloodDonorRegistration {
+  id         String     @id @default(uuid()) @db.Uuid
+  name       String
+  email      String     @unique
+  bloodGroup BloodGroup
+  city       String
+  available  Boolean    @default(false)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+}
+
+model BloodDonation {
+  id        String   @id @default(uuid()) @db.Uuid
+  donorId   String   @db.Uuid
+  donor     Donor    @relation(fields: [donorId], references: [id])
+  hospitalId String  @db.Uuid
+  hospital  Hospital @relation(fields: [hospitalId], references: [id])
+  requestId String?  @db.Uuid
+  request   BloodRequest? @relation(fields: [requestId], references: [id])
+  donatedAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model DonationEnquiry {
+  id           String       @id @default(uuid()) @db.Uuid
+  submitterId  String?      @db.Uuid
+  submitter    User?        @relation(fields: [submitterId], references: [id])
+  contactEmail String?
+  hospitalId   String?      @db.Uuid
+  hospital     Hospital?    @relation(fields: [hospitalId], references: [id])
+  type         DonationType
+  tissue       TissueType?
+  deceased     Boolean      @default(false)
+  city         String
+  latitude     Float?
+  longitude    Float?
+  priority     Priority     @default(ROUTINE)
+  status       CaseStatus   @default(SUBMITTED)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  consentRecords ConsentRecord[]
+  @@index([status, createdAt])
+}
+
+model ConsentRecord {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String?  @db.Uuid
+  user           User?    @relation(fields: [userId], references: [id])
+  enquiryId      String?  @db.Uuid
+  enquiry        DonationEnquiry? @relation(fields: [enquiryId], references: [id])
+  donorIntentId  String?  @db.Uuid
+  donorIntent    DonorIntent? @relation(fields: [donorIntentId], references: [id])
+  purpose        String
+  statement      String
+  acknowledgedAt DateTime @default(now())
+  privateFileRef String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model DonorIntent {
+  id             String   @id @default(uuid()) @db.Uuid
+  cardId         String   @unique @default(uuid()) @db.Uuid
+  name           String
+  email          String   @unique
+  city           String
+  organ          Boolean  @default(false)
+  tissue         Boolean  @default(false)
+  consentRecords ConsentRecord[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model RoutingAttempt {
+  id         String   @id @default(uuid()) @db.Uuid
+  caseType   String
+  caseId     String   @db.Uuid
+  hospitalId String  @db.Uuid
+  hospital   Hospital @relation(fields: [hospitalId], references: [id])
+  routedAt   DateTime @default(now())
+  @@unique([caseType, caseId, hospitalId])
+  @@index([caseType, caseId, routedAt])
+}
+
+model Notification {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id])
+  title     String
+  message   String
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([userId, readAt])
+}
+
+model CaseStatusHistory {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String?  @db.Uuid
+  actor     User?    @relation(fields: [actorId], references: [id])
+  caseType  String
+  caseId    String   @db.Uuid
+  status    CaseStatus
+  createdAt DateTime @default(now())
+  @@index([caseType, caseId, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String?  @db.Uuid
+  actor     User?    @relation(fields: [actorId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  createdAt DateTime @default(now())
+  @@index([entity, entityId])
+}
